@@ -524,6 +524,7 @@ private fun SettingsHub(
             openExternalLink(context, GITHUB_ISSUES_URL)
         }, colors)
         SettingNavRow("关于消息接力", "版本、开源许可与开发信息", Icons.Outlined.CheckCircle, onOpenAbout, colors)
+        DebugExport()
     }
     if (showAdvancedDialog) {
         AlertDialog(

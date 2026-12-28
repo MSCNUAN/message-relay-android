@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.Flow
 @Entity data class SimAliasEntity(@PrimaryKey val simFingerprint: String, val alias: String, val systemLabel: String = "", val carrierName: String = "", val slotIndex: Int = -1, val updatedAt: Long = System.currentTimeMillis())
 
 @Dao interface RelayDao {
+    @Query("SELECT createdAt, status, channelResults FROM DeliveryRecord ORDER BY createdAt DESC, id DESC LIMIT 20")
+    suspend fun debugRecords(): List<DebugRecord>
     @Query("SELECT * FROM DeliveryRecord ORDER BY createdAt DESC LIMIT 100") fun records(): Flow<List<DeliveryRecord>>
     @Query("SELECT * FROM DeliveryRecord WHERE id = :id LIMIT 1") suspend fun record(id: Long): DeliveryRecord?
     @Query("SELECT COUNT(*) FROM DeliveryRecord WHERE createdAt >= :since") fun recordCountSince(since: Long): Flow<Int>

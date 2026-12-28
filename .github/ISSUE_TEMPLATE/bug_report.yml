@@ -90,7 +90,7 @@ body:
     id: logs
     attributes:
       label: 已脱敏日志
-      description: 不要粘贴完整 Token、Webhook、号码、验证码或完整通知正文。
+      description: 不要粘贴完整 Token、Webhook、号码、验证码或完整通知正文。为方便反馈bug，请到设置-debug导出然后带问题反馈，为了安全记得提前把导出的内容拿给AI检查一遍有没有敏感内容然后反馈！！！！！！
       render: text
   - type: textarea
     id: screenshots

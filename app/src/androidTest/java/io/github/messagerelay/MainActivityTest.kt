@@ -47,7 +47,7 @@ class MainActivityTest {
         composeRule.onNodeWithText("基础设置").assertIsDisplayed()
         composeRule.onNodeWithText("高级设置").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("帮助与关于").performScrollTo().assertIsDisplayed()
-        listOf("使用教程", "更新日志", "版本更新", "GitHub 项目", "问题反馈", "关于消息接力").forEach {
+        listOf("使用教程", "更新日志", "版本更新", "GitHub 项目", "问题反馈", "关于消息接力", "Debug 导出").forEach {
             composeRule.onAllNodesWithText(it).onFirst().performScrollTo().assertExists()
         }
     }

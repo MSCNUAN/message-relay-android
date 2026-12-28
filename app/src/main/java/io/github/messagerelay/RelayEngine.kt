@@ -205,7 +205,7 @@ class RelayWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             successes > 0 -> "部分成功"
             else -> "发送失败"
         }
-        val resultJson = JSONArray().apply { results.forEach { put(JSONObject().put("channel", it.channel).put("success", it.success).put("httpStatus", it.httpStatus).put("retryable", it.retryable).put("error", it.error)) } }.toString()
+        val resultJson = JSONArray().apply { results.forEachIndexed { index, result -> put(JSONObject().put("type", channels.getOrNull(index)?.type).put("channel", result.channel).put("success", result.success).put("httpStatus", result.httpStatus).put("retryable", result.retryable).put("error", result.error)) } }.toString()
         dao.addRecord(DeliveryRecord(packageName = message.packageName, app = message.app, title = message.title, body = if (RecordRetentionPolicy.shouldKeepBody(settings.historyRetention)) message.body else "", status = status, channelResults = resultJson, createdAt = System.currentTimeMillis(), delayed = inputData.getBoolean("delayed", false)))
         RecordRetentionPolicy.cutoffMillis(settings.historyRetention, System.currentTimeMillis())?.let { dao.deleteRecordsOlderThan(it) }
         dao.trimRecords()
