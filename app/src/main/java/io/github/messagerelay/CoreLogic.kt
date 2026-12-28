@@ -162,6 +162,7 @@ data class MessageTemplate(
 
 class DedupeWindow {
     private val seen = mutableMapOf<String, Long>()
+    @Synchronized
     fun accept(message: RelayMessage, now: Long): Boolean {
         val key = "${message.packageName}|${message.title}|${message.body}"
         val last = seen[key]

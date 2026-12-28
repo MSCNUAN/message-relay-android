@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
@@ -15,7 +16,10 @@ import kotlinx.coroutines.launch
 data class SmsStateDecision(
     val title: String,
     val body: String,
-    val subscriptionId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID
+    val subscriptionId: Int,
+    val sender: String,
+    val rawBody: String,
+    val receivedAt: Long
 )
 
 object SmsDiagnostics {
@@ -35,6 +39,7 @@ object SmsDiagnostics {
 object SmsMessageParser {
     fun fromIntent(context: Context, intent: Intent): SmsStateDecision? {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return null
+        val receivedAt = SystemClock.elapsedRealtime()
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent).orEmpty()
         if (messages.isEmpty()) {
             SmsDiagnostics.note("SMS_RECEIVED", "", "", SubscriptionManager.INVALID_SUBSCRIPTION_ID)
@@ -56,7 +61,7 @@ object SmsMessageParser {
             appendLine("SIM：$simName")
             appendLine("接收时间：${TimeFormatter.formatRecordDetailTime(System.currentTimeMillis())}")
         }.trim()
-        return SmsStateDecision(safeNumber, structuredBody, subscriptionId)
+        return SmsStateDecision(safeNumber, structuredBody, subscriptionId, number, body, receivedAt)
     }
 
     private fun Intent.subscriptionId(): Int {
@@ -97,8 +102,15 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
         val decision = SmsMessageParser.fromIntent(context.applicationContext, intent) ?: return
+        val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            RelayEngine.processSmsEvent(context.applicationContext, decision)
+            try {
+                RelayEngine.processSmsEvent(context.applicationContext, decision)
+            } catch (_: Exception) {
+                android.util.Log.w("SmsReceiver", "短信转发未能入队")
+            } finally {
+                pending.finish()
+            }
         }
     }
 }

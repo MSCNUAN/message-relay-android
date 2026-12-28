@@ -1,11 +1,15 @@
 package io.github.messagerelay
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Telephony
+import androidx.work.Operation
 import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.await
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import org.json.JSONArray
@@ -15,6 +19,21 @@ import java.util.concurrent.TimeUnit
 
 object RelayEngine {
     val dedupe = DedupeWindow()
+    private val smartSmsDuplicates = SmartSmsDuplicates(SystemClock::elapsedRealtime)
+
+    suspend fun processNotification(context: Context, message: RelayMessage, receivedAt: Long) {
+        val defaultPackage = try {
+            Telephony.Sms.getDefaultSmsPackage(context)
+        } catch (_: SecurityException) {
+            null
+        }
+        val suppressed = if (SmartSmsDuplicates.appliesTo(message.packageName, defaultPackage)) {
+            smartSmsDuplicates.shouldSuppress(message.title, message.body, receivedAt)
+        } else {
+            SmsDuplicateGuard.shouldSuppressNotification(message.packageName, message.title, message.body, message.time)
+        }
+        if (!suppressed) process(context, message)
+    }
 
     suspend fun process(context: Context, message: RelayMessage) {
         val dao = RelayDatabase.get(context).relayDao()
@@ -95,7 +114,8 @@ object RelayEngine {
             addFilteredRecord(context, dao, message, "免打扰时段已跳过，结束后不会补发旧消息")
             return
         }
-        enqueue(context, message, templateId = rule.templateId)
+        enqueue(context, message, templateId = rule.templateId).await()
+        smartSmsDuplicates.registerEnqueued(decision.sender, decision.rawBody, decision.receivedAt)
     }
 
     private suspend fun addFilteredRecord(context: Context, dao: RelayDao, message: RelayMessage, reason: String) {
@@ -134,7 +154,7 @@ object RelayEngine {
         RelayWidget.refresh(context)
     }
 
-    fun enqueue(context: Context, message: RelayMessage, delayed: Boolean = false, templateId: String = "", delayMillis: Long = 0, uniqueName: String? = null, manualOrTest: Boolean = false) {
+    fun enqueue(context: Context, message: RelayMessage, delayed: Boolean = false, templateId: String = "", delayMillis: Long = 0, uniqueName: String? = null, manualOrTest: Boolean = false): Operation {
         val data = workDataOf("package" to message.packageName, "app" to message.app, "title" to message.title, "body" to message.body, "time" to message.time, "delayed" to delayed, "templateId" to templateId, "manualOrTest" to manualOrTest)
         val request = OneTimeWorkRequestBuilder<RelayWorker>()
             .setInputData(data)
@@ -142,7 +162,7 @@ object RelayEngine {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
             .build()
         val workManager = WorkManager.getInstance(context)
-        if (uniqueName.isNullOrBlank()) workManager.enqueue(request)
+        return if (uniqueName.isNullOrBlank()) workManager.enqueue(request)
         else workManager.enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
     }
 

@@ -10,7 +10,7 @@
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)](https://www.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4)](https://developer.android.com/compose)
-[![Status](https://img.shields.io/badge/status-v0.1.3%20Beta-orange)](https://github.com/MSCNUAN/message-relay-android/releases)
+[![Status](https://img.shields.io/badge/status-v0.1.4%20Beta-orange)](https://github.com/MSCNUAN/message-relay-android/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
 **[GitHub 仓库](https://github.com/MSCNUAN/message-relay-android)** ·
@@ -18,6 +18,10 @@
 **[Issues](https://github.com/MSCNUAN/message-relay-android/issues)**
 
 </div>
+
+## 0.1.4 Beta 更新公告
+
+使用 OPPO 智能信息识别时，请继续勾选「信息」。如果一条验证码短信同时产生原文和商家摘要，消息接力会优先转发已入队的原文，保留号码和可用的 SIM 信息。通知先到时最多等 1.5 秒；原文更晚到达时，仍可能收到两条。感谢 [议题 #1](https://github.com/MSCNUAN/message-relay-android/issues/1) 的反馈。
 
 ---
 
@@ -109,8 +113,8 @@
 | 项目 | 当前值 |
 | --- | --- |
 | applicationId | `io.github.messagerelay` |
-| versionName | `0.1.3` |
-| versionCode | `4` |
+| versionName | `0.1.4` |
+| versionCode | `5` |
 | minSdk | `26`（Android 8.0+） |
 | targetSdk | `36` |
 | 当前状态 | `Beta` |

@@ -12,6 +12,13 @@ object ReleaseNotes {
     fun all(currentVersion: String): List<ReleaseNote> = listOf(
         ReleaseNote(
             version = "v$currentVersion",
+            date = "2026年12月28日",
+            added = emptyList(),
+            improved = listOf("短信通知先到时最多等待 1.5 秒。原文被规则过滤时，符合规则的通知仍会转发。"),
+            fixed = listOf("修复 OPPO 智能短信原文和商家摘要重复推送的问题。匹配成功时保留完整原文、号码和可用的 SIM 信息。")
+        ),
+        ReleaseNote(
+            version = "v0.1.3",
             date = "2026年8月",
             added = listOf(
                 "Bark 渠道支持绑定 App",

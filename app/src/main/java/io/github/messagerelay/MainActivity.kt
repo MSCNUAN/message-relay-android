@@ -1144,6 +1144,9 @@ private fun TemplateLibrary(colors: UiColors) {
 private fun ChangelogSection(colors: UiColors) {
     val context = LocalContext.current
     SectionCard("更新日志", "按版本列出新增、优化和修复。", Icons.Outlined.History, colors) {
+        Text("0.1.4 更新公告", color = colors.ink, fontWeight = FontWeight.Bold)
+        Text("开启 OPPO 智能信息识别时，请继续勾选「信息」。原文在等待时间内入队且匹配成功时只推送一次；原文迟到或无法确认是同一条短信时，仍可能收到两条。", color = colors.muted)
+        Spacer(Modifier.height(8.dp))
         ReleaseNotes.all(BuildConfig.VERSION_NAME).forEach { note ->
             Text(note.version, color = colors.ink, fontWeight = FontWeight.Bold)
             Text(note.date, color = colors.muted, fontSize = 13.sp)

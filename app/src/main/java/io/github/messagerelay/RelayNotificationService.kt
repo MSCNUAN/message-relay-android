@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -14,7 +15,8 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 
 class RelayNotificationService : NotificationListenerService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val listenerJob = SupervisorJob()
+    private val scope = CoroutineScope(listenerJob + Dispatchers.IO)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -39,6 +41,7 @@ class RelayNotificationService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
+        val receivedAt = SystemClock.elapsedRealtime()
         val content = if (sbn.packageName == "com.tencent.mm") {
             WeChatNotificationParser.parse(sbn)
         } else {
@@ -46,13 +49,14 @@ class RelayNotificationService : NotificationListenerService() {
         }
         if (content.title.isBlank() && content.body.isBlank()) return
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
-        if (SmsDuplicateGuard.shouldSuppressNotification(sbn.packageName, content.title, content.body, sbn.postTime)) return
         val relayApp = if (sbn.packageName == "com.tencent.mm" && content.title.startsWith("微信 · ")) content.title else app
-        scope.launch { RelayEngine.process(applicationContext, RelayMessage(sbn.packageName, relayApp, content.title, content.body, sbn.postTime)) }
+        val message = RelayMessage(sbn.packageName, relayApp, content.title, content.body, sbn.postTime)
+        scope.launch { RelayEngine.processNotification(applicationContext, message, receivedAt) }
     }
 
     override fun onDestroy() {
-        scope.cancel()
+        // Let notifications already accepted by this listener finish their short wait.
+        listenerJob.complete()
         super.onDestroy()
     }
 }
