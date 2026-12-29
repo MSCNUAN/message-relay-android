@@ -1,7 +1,6 @@
 package io.github.messagerelay
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.*
@@ -526,7 +525,7 @@ private fun Records(modifier: Modifier, colors: UiColors, onAdjustRules: () -> U
         else -> records
     }
     PageScaffold("记录", modifier = modifier, colors = colors) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("全部", "成功", "失败", "已过滤").forEach { item ->
                 FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item, maxLines = 1) })
             }
@@ -592,7 +591,7 @@ private fun SettingsHub(
         SettingsGroup("个性化", colors)
         GroupList(colors) {
             Text("外观", Modifier.padding(start = 16.dp, top = 12.dp), color = colors.ink)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (mode, label) ->
                     FilterChip(settings.themeMode == mode, { scope.launch { repository.setThemeMode(mode) } }, { Text(label) })
                 }
@@ -1426,7 +1425,7 @@ private fun CallTypeSelector(selected: Set<CallEventType>, onChange: (Set<CallEv
 
 @Composable
 private fun ChannelChoice(selected: String, onSelect: (String) -> Unit, colors: UiColors) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("bark", "feishu", "dingtalk").forEach { type ->
             FilterChip(selected == type, { onSelect(type) }, { Text(channelName(type)) })
         }
