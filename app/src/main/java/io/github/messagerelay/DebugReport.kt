@@ -9,7 +9,7 @@ internal object DebugReport {
     private val channels = mapOf("bark" to "Bark", "feishu" to "飞书", "dingtalk" to "钉钉")
     const val LIMIT = 20
 
-    fun render(version: String, api: Int, listener: Boolean, sms: Boolean, rows: List<DebugRecord>, now: Long) = buildString {
+    fun render(version: String, api: Int, listener: Boolean, sms: Boolean, rows: List<DebugRecord>, now: Long, smsTrace: String = "") = buildString {
         appendLine("消息接力诊断报告")
         appendLine("应用版本 $version · Android API $api")
         appendLine("通知读取：" + if (listener) "已开启" else "未开启")
@@ -30,6 +30,10 @@ internal object DebugReport {
                 }
             }
             appendLine("${minutes} 分钟前 · $status · ${details.distinct().joinToString("、").ifEmpty { "未知渠道" }}")
+        }
+        if (smsTrace.isNotEmpty()) {
+            appendLine()
+            append(smsTrace)
         }
     }.trimEnd()
 }

@@ -23,6 +23,7 @@ class SmartSmsDuplicatesTest {
         enqueue()
         assertTrue(checkNotice())
         assertEquals(100_000L, time)
+        assertTrue("同一毫秒到达" in guard.trace.render())
     }
 
     @Test fun originalCanArriveDuringWait() = runBlocking {
@@ -33,11 +34,15 @@ class SmartSmsDuplicatesTest {
             enqueue()
             time = start + remaining
         })
+        val report = DebugReport.render("test", 32, true, true, emptyList(), 0, guard.trace.render())
+        assertTrue("通知先到 800 ms" in report)
+        assertFalse(listOf(number, brand, "123456", original).any { it in report })
     }
 
     @Test fun noEnqueuedOriginalReleasesNotificationAtDeadline() {
         assertFalse(checkNotice())
         assertEquals(101_500L, time)
+        assertTrue("1500 ms 后放行" in guard.trace.render())
     }
 
     @Test fun exactDeadlineIncludesOriginalButLateCommitDoesNot() = runBlocking {
@@ -64,6 +69,7 @@ class SmartSmsDuplicatesTest {
         enqueue()
         time += 20_000
         assertTrue(checkNotice())
+        assertTrue("广播先到 20000 ms" in guard.trace.render())
         time += 1
         assertFalse(checkNotice())
     }

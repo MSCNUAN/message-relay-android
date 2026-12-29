@@ -55,7 +55,7 @@ internal fun DebugExport() {
                     DebugReport.render(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT,
                         context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context),
                         context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED,
-                        rows, System.currentTimeMillis())
+                        rows, System.currentTimeMillis(), RelayEngine.smsTraceSnapshot())
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { feedback = "生成报告失败，请重试" }

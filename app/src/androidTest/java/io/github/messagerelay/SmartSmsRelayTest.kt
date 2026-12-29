@@ -31,7 +31,7 @@ class SmartSmsRelayTest {
         val dao = RelayDatabase.get(context).relayDao()
         val secure = SecureStore(context)
         // The integration fixture uses an empty app and the real worker without a network destination.
-        assumeTrue(dao.allRules().isEmpty() && secure.get("channels").isNullOrBlank() &&
+        assumeTrue(dao.allRules().isEmpty() && secure.get("channels").orEmpty() in setOf("", "[]") &&
             secure.get("relay_url").isNullOrBlank())
         val work = WorkManager.getInstance(context)
         fun workerCount() = work.getWorkInfosByTag(RelayWorker::class.java.name).get().size
@@ -46,7 +46,7 @@ class SmartSmsRelayTest {
             suspend fun postNotice() = RelayEngine.processNotification(context, notice, SystemClock.elapsedRealtime())
             if (noticeFirst) {
                 val pending = launch(start = CoroutineStart.UNDISPATCHED) { postNotice() }
-                RelayEngine.processSmsEvent(context, decision)
+                RelayEngine.processSmsEvent(context, decision.copy(receivedAt = SystemClock.elapsedRealtime()))
                 pending.join()
             } else {
                 RelayEngine.processSmsEvent(context, decision)

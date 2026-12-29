@@ -1,5 +1,17 @@
 package io.github.messagerelay
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import android.widget.Toast
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.Manifest
@@ -14,6 +26,7 @@ import android.telephony.TelephonyManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -93,7 +106,7 @@ private val Success = Color(0xFF119B75)
 private val Warning = Color(0xFFE6A500)
 private val Danger = Color(0xFFD92D20)
 
-private data class UiColors(
+internal data class UiColors(
     val ink: Color,
     val muted: Color,
     val page: Color,
@@ -101,7 +114,7 @@ private data class UiColors(
     val border: Color
 )
 
-private val LightUi = UiColors(
+internal val LightUi = UiColors(
     ink = Color(0xFF17203B),
     muted = Color(0xFF667085),
     page = Color(0xFFF7F8FF),
@@ -116,6 +129,16 @@ private val DarkUi = UiColors(
     card = Color(0xFF182033),
     border = Color(0xFF303A55)
 )
+
+internal class ChannelDrafts : androidx.lifecycle.ViewModel() {
+    val sources = mutableStateOf(emptyList<SourceSelection>())
+    val items = androidx.compose.runtime.mutableStateMapOf<String, ChannelConfig>()
+    val dingtalk = mutableStateOf("")
+    val dingSecret = mutableStateOf("")
+    val feishu = mutableStateOf("")
+    val feiSecret = mutableStateOf("")
+    val bark = mutableStateOf("")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,6 +158,7 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 }
 
 private enum class SubPage {
+    History, Retention,
     PushChannels,
     AppSelection,
     TemplatePresets,
@@ -155,7 +179,7 @@ private enum class SubPage {
 fun MessageRelayApp(openPermission: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { AppSettingsRepository(context) }
-    val settings by repository.settings.collectAsState(initial = AppSettings())
+    val settings = repository.settings.collectAsState(initial = null).value ?: return
     val systemDark = isSystemInDarkTheme()
     val dark = when (settings.themeMode) {
         "light" -> false
@@ -163,14 +187,14 @@ fun MessageRelayApp(openPermission: () -> Unit) {
         else -> systemDark
     }
     val scheme = if (dark) {
-        darkColorScheme(primary = Indigo, background = Color(0xFF101525), surface = Color(0xFF182033), onBackground = Color(0xFFE8ECF8))
+        darkColorScheme(primary = Color(0xFFBBC4FF), background = Color(0xFF101525), surface = Color(0xFF182033), onBackground = Color(0xFFE8ECF8))
     } else {
         lightColorScheme(primary = Indigo, background = LightUi.page, surface = LightUi.card, onBackground = LightUi.ink)
     }
     val colors = if (dark) DarkUi else LightUi
-    var tab by remember { mutableStateOf(MainTab.Home) }
-    var subPage by remember { mutableStateOf<SubPage?>(null) }
-    var editingApp by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
+    var subPage by rememberSaveable { mutableStateOf<SubPage?>(null) }
+    var editingApp by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
         val dao = RelayDatabase.get(context).relayDao()
@@ -194,7 +218,15 @@ fun MessageRelayApp(openPermission: () -> Unit) {
             Onboarding(openPermission, repository, colors)
             return@MaterialTheme
         }
-        BackHandler(enabled = subPage != null) { subPage = null }
+        val holder = rememberSaveableStateHolder()
+        fun goBack() {
+            subPage = when (subPage) {
+                SubPage.AppRuleSettings -> SubPage.AppSelection
+                SubPage.AdvancedTemplates -> SubPage.Advanced
+                else -> null
+            }
+        }
+        BackHandler(enabled = subPage != null) { goBack() }
         Scaffold(
             containerColor = colors.page,
             bottomBar = {
@@ -212,69 +244,92 @@ fun MessageRelayApp(openPermission: () -> Unit) {
                 }
             }
         ) { padding ->
-            val modifier = Modifier.padding(padding)
-            when (subPage) {
-                SubPage.PushChannels -> PushChannelScreen(modifier, settings, repository, colors)
-                SubPage.AppSelection -> SimpleAppSelectionScreen(modifier, settings, repository, colors) { app ->
-                    editingApp = app
-                    subPage = SubPage.AppRuleSettings
+            val insets = Modifier.padding(padding).consumeWindowInsets(padding).imePadding()
+            holder.SaveableStateProvider(subPage?.name ?: tab.name) {
+                val page = subPage
+                val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) { enter.animateTo(1f, tween(180)) }
+                val modifier = insets.graphicsLayer {
+                    alpha = 0.5f + enter.value * 0.5f
+                    translationY = (1 - enter.value) * 8.dp.toPx()
                 }
-                SubPage.TemplatePresets -> SimpleTemplatePresetScreen(modifier, settings, repository, colors)
-                SubPage.QuietHours -> QuietHoursScreen(modifier, settings, repository, colors)
-                SubPage.BackgroundHealth -> BackgroundHealthScreen(modifier, openPermission, colors)
-                SubPage.BackupRestore -> BackupRestoreScreen(modifier, colors)
-                SubPage.Manual -> UserManualScreen(modifier, colors)
-                SubPage.Advanced -> AdvancedSettingsScreen(
-                    modifier = modifier,
-                    settings = settings,
-                    repository = repository,
-                    colors = colors,
-                    onOpenRules = { subPage = SubPage.AdvancedRules },
-                    onOpenTemplates = { subPage = SubPage.AdvancedTemplates }
-                )
-                SubPage.AdvancedRules -> Rules(modifier, colors)
-                SubPage.AdvancedTemplates -> PageScaffold("自定义消息模板", "高级用户可编辑模板变量。", modifier, colors) { TemplateLibrary(colors) }
-                SubPage.SimManagement -> SimManagementScreen(modifier, colors)
-                SubPage.AppRuleSettings -> editingApp?.let { AppRuleSettingsScreen(modifier, it.first, it.second, settings, colors) }
-                    ?: SimpleAppSelectionScreen(modifier, settings, repository, colors) { app ->
+                when (page) {
+                    SubPage.History -> PageScaffold("版本历史", modifier = modifier, colors = colors) { ChangelogSection(colors) }
+                    SubPage.Retention -> PageScaffold("记录保存时间", modifier = modifier, colors = colors) {
+                        val scope = rememberCoroutineScope()
+                        listOf("7", "30", "90", "forever", "status_only").forEach { key ->
+                            Row(Modifier.fillMaxWidth().clickable { scope.launch { repository.setHistoryRetention(key) } }
+                                .heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(settings.historyRetention == key, onClick = null)
+                                Text(retentionLabel(key), Modifier.padding(start = 12.dp), color = colors.ink)
+                            }
+                        }
+                    }
+                    SubPage.PushChannels -> PushChannelScreen(modifier, settings, repository, colors)
+                    SubPage.AppSelection -> SimpleAppSelectionScreen(modifier, settings, repository, colors) { app ->
                         editingApp = app
                         subPage = SubPage.AppRuleSettings
                     }
-                SubPage.VersionUpdate -> VersionUpdateScreen(modifier, settings, repository, colors)
-                SubPage.About -> AboutMessageRelayScreen(modifier, colors)
-                null -> when (tab) {
-                    MainTab.Home -> Home(
-                        modifier = modifier,
-                        settings = settings,
-                        repository = repository,
-                        openPermission = openPermission,
-                        colors = colors,
-                        onOpenChannel = { subPage = SubPage.PushChannels },
-                        onOpenApps = { subPage = SubPage.AppSelection },
-                        onOpenTemplates = { subPage = SubPage.TemplatePresets },
-                        onOpenQuiet = { subPage = SubPage.QuietHours },
-                        onOpenBackground = { subPage = SubPage.BackgroundHealth },
-                        onOpenBackup = { subPage = SubPage.BackupRestore },
-                        onOpenRecords = { tab = MainTab.Records }
-                    )
-                    MainTab.Records -> Records(modifier, colors) { subPage = SubPage.AdvancedRules }
-                    MainTab.Settings -> SettingsHub(
+                    SubPage.TemplatePresets -> SimpleTemplatePresetScreen(modifier, settings, repository, colors)
+                    SubPage.QuietHours -> QuietHoursScreen(modifier, settings, repository, colors)
+                    SubPage.BackgroundHealth -> BackgroundHealthScreen(modifier, openPermission, colors)
+                    SubPage.BackupRestore -> BackupRestoreScreen(modifier, colors)
+                    SubPage.Manual -> UserManualScreen(modifier, colors)
+                    SubPage.Advanced -> AdvancedSettingsScreen(
                         modifier = modifier,
                         settings = settings,
                         repository = repository,
                         colors = colors,
-                        onOpenManual = { subPage = SubPage.Manual },
-                        onOpenChannel = { subPage = SubPage.PushChannels },
-                        onOpenApps = { subPage = SubPage.AppSelection },
-                        onOpenTemplates = { subPage = SubPage.TemplatePresets },
-                        onOpenQuiet = { subPage = SubPage.QuietHours },
-                        onOpenBackground = { subPage = SubPage.BackgroundHealth },
-                        onOpenBackup = { subPage = SubPage.BackupRestore },
-                        onOpenSimManagement = { subPage = SubPage.SimManagement },
-                        onOpenAdvanced = { subPage = SubPage.Advanced },
-                        onOpenVersionUpdate = { subPage = SubPage.VersionUpdate },
-                        onOpenAbout = { subPage = SubPage.About }
+                        onOpenRules = { subPage = SubPage.AdvancedRules },
+                        onOpenTemplates = { subPage = SubPage.AdvancedTemplates }
                     )
+                    SubPage.AdvancedRules -> Rules(modifier, colors)
+                    SubPage.AdvancedTemplates -> PageScaffold("自定义消息模板", "高级用户可编辑模板变量。", modifier, colors) { TemplateLibrary(colors) }
+                    SubPage.SimManagement -> SimManagementScreen(modifier, colors)
+                    SubPage.AppRuleSettings -> editingApp?.let { AppRuleSettingsScreen(modifier, it.first, it.second, settings, colors) }
+                        ?: SimpleAppSelectionScreen(modifier, settings, repository, colors) { app ->
+                            editingApp = app
+                            subPage = SubPage.AppRuleSettings
+                        }
+                    SubPage.VersionUpdate -> VersionUpdateScreen(modifier, settings, repository, colors)
+                    SubPage.About -> AboutMessageRelayScreen(modifier, colors)
+                    null -> when (tab) {
+                        MainTab.Home -> Home(
+                            modifier = modifier,
+                            settings = settings,
+                            repository = repository,
+                            openPermission = openPermission,
+                            colors = colors,
+                            onOpenChannel = { subPage = SubPage.PushChannels },
+                            onOpenApps = { subPage = SubPage.AppSelection },
+                            onOpenTemplates = { subPage = SubPage.TemplatePresets },
+                            onOpenQuiet = { subPage = SubPage.QuietHours },
+                            onOpenBackground = { subPage = SubPage.BackgroundHealth },
+                            onOpenBackup = { subPage = SubPage.BackupRestore },
+                            onRetention = { subPage = SubPage.Retention },
+                            onOpenRecords = { tab = MainTab.Records }
+                        )
+                        MainTab.Records -> Records(modifier, colors) { subPage = SubPage.AdvancedRules }
+                        MainTab.Settings -> SettingsHub(
+                            modifier = modifier,
+                            settings = settings,
+                            repository = repository,
+                            colors = colors,
+                            onOpenManual = { subPage = SubPage.Manual },
+                            onOpenChannel = { subPage = SubPage.PushChannels },
+                            onOpenApps = { subPage = SubPage.AppSelection },
+                            onOpenTemplates = { subPage = SubPage.TemplatePresets },
+                            onOpenQuiet = { subPage = SubPage.QuietHours },
+                            onOpenBackground = { subPage = SubPage.BackgroundHealth },
+                            onOpenBackup = { subPage = SubPage.BackupRestore },
+                            onOpenSimManagement = { subPage = SubPage.SimManagement },
+                            onOpenAdvanced = { subPage = SubPage.Advanced },
+                            onOpenVersionUpdate = { subPage = SubPage.VersionUpdate },
+                            onOpenHistory = { subPage = SubPage.History },
+                            onRetention = { subPage = SubPage.Retention },
+                            onOpenAbout = { subPage = SubPage.About }
+                        )
+                    }
                 }
             }
         }
@@ -282,24 +337,28 @@ fun MessageRelayApp(openPermission: () -> Unit) {
 }
 
 @Composable
-private fun Onboarding(openPermission: () -> Unit, repository: AppSettingsRepository, colors: UiColors) {
+internal fun Onboarding(openPermission: () -> Unit, repository: AppSettingsRepository, colors: UiColors) {
     val context = LocalContext.current
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val scope = rememberCoroutineScope()
-    val apps = remember { loadInstalledApps(context) }
-    var step by remember { mutableIntStateOf(0) }
-    var search by remember { mutableStateOf("") }
+    val apps by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), context) {
+        value = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+    }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var search by rememberSaveable { mutableStateOf("") }
     var manualPackage by remember { mutableStateOf("") }
-    var selectedSources by remember { mutableStateOf(emptyList<SourceSelection>()) }
-    var selectedChannel by remember { mutableStateOf("bark") }
-    var dingtalk by remember { mutableStateOf("") }
-    var dingSecret by remember { mutableStateOf("") }
-    var feishu by remember { mutableStateOf("") }
-    var feiSecret by remember { mutableStateOf("") }
-    var bark by remember { mutableStateOf("") }
+    val onboardingDrafts = androidx.lifecycle.ViewModelProvider(context as ComponentActivity)[ChannelDrafts::class.java]
+    var selectedSources by onboardingDrafts.sources
+    var selectedChannel by rememberSaveable { mutableStateOf("bark") }
+    var dingtalk by onboardingDrafts.dingtalk
+    var dingSecret by onboardingDrafts.dingSecret
+    var feishu by onboardingDrafts.feishu
+    var feiSecret by onboardingDrafts.feiSecret
+    var bark by onboardingDrafts.bark
     var testPassed by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
+    BackHandler(step > 0) { step--; testPassed = false; status = "" }
     PageScaffold("四步完成首次配置", "按顺序完成权限、来源、渠道和测试。", colors = colors) {
         StatusBadge("第 ${step + 1} 步，共 4 步", Indigo, colors)
         Spacer(Modifier.height(12.dp))
@@ -366,57 +425,90 @@ private fun Home(
     onOpenQuiet: () -> Unit,
     onOpenBackground: () -> Unit,
     onOpenBackup: () -> Unit,
+    onRetention: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
     val context = LocalContext.current
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val scope = rememberCoroutineScope()
     val since = remember { LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
-    val count by dao.recordCountSince(since).collectAsState(initial = 0)
+    val count by dao.forwardedSince(since).collectAsState(initial = 0)
     val queued by dao.queuedCount().collectAsState(initial = 0)
     val records by dao.records().collectAsState(initial = emptyList())
     val rules by dao.rulesFlow().collectAsState(initial = emptyList())
     val channels = ChannelSelection.normalized(storedChannels(context))
     val primaryChannels = ChannelSelection.primaryEnabled(channels, settings.primaryChannelId)
-    val ready = primaryChannels.isNotEmpty() && rules.isNotEmpty() && settings.selectedTemplatePreset.isNotBlank()
+    val active = rules.count { it.enabled }
+    val ready = primaryChannels.isNotEmpty() && active > 0 && settings.selectedTemplatePreset.isNotBlank()
 
-    PageScaffold("消息接力", "简单模式优先，按状态卡逐项修复。", modifier, colors) {
-        SectionCard("运行状态", null, Icons.Outlined.PlayCircle, colors) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (settings.paused) "转发应用通知已关闭" else "转发应用通知已开启", color = colors.ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("今日已接力 $count 条 · 待发送 $queued 条", color = colors.muted)
+    PageScaffold("消息接力", modifier = modifier, colors = colors) {
+        SectionCard("运行状态", icon = Icons.Outlined.PlayCircle, colors = colors) {
+            SettingSwitchRow(if (settings.paused) "转发已暂停" else "转发已开启", !settings.paused,
+                { enabled -> scope.launch { repository.setPaused(!enabled) } }, colors)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                listOf("今日转发" to count, "待发送" to queued).forEach { (label, total) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(total.toString(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(label, color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-                Switch(!settings.paused, onCheckedChange = { scope.launch { repository.setPaused(!it) } })
+            }
+            if (!ready) Text("需要修复配置", color = colors.muted)
+            if (context.packageName !in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context))
+                TextButton(onClick = openPermission) { Text("检查通知访问权限") }
+        }
+        SettingsGroup("基础配置", colors)
+        GroupList(colors) {
+            SettingNavRow("推送渠道", primaryChannels.firstOrNull()?.name ?: "待配置", Icons.Outlined.Notifications, onOpenChannel, colors)
+            SettingNavRow("软件选择", "已启用 $active 个应用", Icons.Outlined.List, onOpenApps, colors)
+            SettingNavRow("消息模板", simpleTemplateName(settings.selectedTemplatePreset), Icons.Outlined.CheckCircle, onOpenTemplates, colors)
+        }
+        SettingsGroup("常用功能", colors)
+        BoxWithConstraints {
+            val columns = if (maxWidth >= 360.dp && LocalDensity.current.fontScale <= 1.2f) 2 else 1
+            val actions = listOf(
+                Triple("免打扰", if (settings.quietEnabled) settings.quietStart + "–" + settings.quietEnd else "未开启", onOpenQuiet),
+                Triple("后台运行", "权限与保活检查", onOpenBackground),
+                Triple("记录保存时间", retentionLabel(settings.historyRetention), onRetention),
+                Triple("备份与恢复", "导入或导出配置", onOpenBackup))
+            GroupList(colors) {
+                actions.chunked(columns).forEach { line ->
+                    Row { line.forEach { (title, subtitle, open) ->
+                        Column(Modifier.weight(1f).clickable(onClick = open).padding(16.dp)) {
+                            Text(title, color = colors.ink, fontWeight = FontWeight.SemiBold)
+                            Text(subtitle, color = colors.muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        SectionCard(if (ready) "首次配置进度" else "需要修复配置", if (ready) "关键配置已完成。" else "按下面三项完成基础配置。", Icons.Outlined.CheckCircle, colors) {
-            SetupStep("1. 推送渠道", primaryChannels.isNotEmpty(), onOpenChannel, colors)
-            SetupStep("2. 软件选择", rules.isNotEmpty(), onOpenApps, colors)
-            SetupStep("3. 消息模板", settings.selectedTemplatePreset.isNotBlank(), onOpenTemplates, colors)
-            OutlinedButton(onClick = openPermission, modifier = Modifier.fillMaxWidth()) { Text("检查通知访问权限") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { SettingsGroup("最近记录", colors) }
+            TextButton(onClick = onOpenRecords) { Text("查看全部") }
         }
-        Spacer(Modifier.height(12.dp))
-        FeatureCard("推送渠道", primaryChannels.firstOrNull()?.name ?: "待配置", Icons.Outlined.Notifications, Modifier.fillMaxWidth(), onOpenChannel, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("软件选择", if (rules.isEmpty()) "待选择" else "已选择 ${rules.size} 个", Icons.Outlined.List, Modifier.fillMaxWidth(), onOpenApps, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("消息模板", simpleTemplateName(settings.selectedTemplatePreset), Icons.Outlined.CheckCircle, Modifier.fillMaxWidth(), onOpenTemplates, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("免打扰", if (settings.quietEnabled) "${settings.quietStart}-${settings.quietEnd}" else "未开启", Icons.Outlined.Schedule, Modifier.fillMaxWidth(), onOpenQuiet, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("后台运行", "权限与保活检查", Icons.Outlined.PlayCircle, Modifier.fillMaxWidth(), onOpenBackground, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("记录保存", retentionLabel(settings.historyRetention), Icons.Outlined.History, Modifier.fillMaxWidth(), onOpenRecords, colors)
-        Spacer(Modifier.height(10.dp))
-        FeatureCard("备份与恢复", "导出配置", Icons.Outlined.CheckCircle, Modifier.fillMaxWidth(), onOpenBackup, colors)
-        Spacer(Modifier.height(12.dp))
-        SectionCard("最近记录", null, Icons.Outlined.History, colors) {
-            records.take(5).forEach { RecordLine("${it.app} · ${it.status}", it.title, colors) }
-            if (records.isEmpty()) EmptyText("暂无记录", colors)
+        GroupList(colors) {
+            records.take(3).forEach { RecordSummary(it, colors, onOpenRecords) }
+            if (records.isEmpty()) Text("暂无记录", Modifier.padding(16.dp), color = colors.muted)
         }
     }
+}
+
+@Composable
+private fun GroupList(colors: UiColors, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.card) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun RecordSummary(record: DeliveryRecord, colors: UiColors, open: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(16.dp)) {
+        Text("${record.app} · ${record.status}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(record.title, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (record.body.isNotBlank()) Text(record.body, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(TimeFormatter.formatRecordListTime(record.createdAt), color = colors.muted, style = MaterialTheme.typography.labelSmall)
+    }
+    HorizontalDivider(color = colors.border)
 }
 
 @Composable
@@ -425,49 +517,36 @@ private fun Records(modifier: Modifier, colors: UiColors, onAdjustRules: () -> U
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val scope = rememberCoroutineScope()
     val records by dao.records().collectAsState(initial = emptyList())
-    var tab by remember { mutableStateOf("全部") }
-    var selected by remember { mutableStateOf<DeliveryRecord?>(null) }
+    var tab by rememberSaveable { mutableStateOf("全部") }
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     val visible = when (tab) {
         "成功" -> records.filter { it.status == "成功" }
         "失败" -> records.filter { it.status != "成功" && it.status != "已过滤" }
         "已过滤" -> records.filter { it.status == "已过滤" }
         else -> records
     }
-    PageScaffold("记录", "查看全部、成功、失败和已过滤消息。", modifier, colors) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    PageScaffold("记录", modifier = modifier, colors = colors) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("全部", "成功", "失败", "已过滤").forEach { item ->
-                OutlinedButton(
-                    onClick = { tab = item },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                ) { Text(item, fontSize = 13.sp, maxLines = 1) }
+                FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item, maxLines = 1) })
             }
         }
-        Spacer(Modifier.height(12.dp))
-        visible.forEach { record ->
-            OutlinedCard(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { selected = record },
-                colors = CardDefaults.outlinedCardColors(containerColor = colors.card),
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("${record.app} · ${record.status}", color = colors.ink, fontWeight = FontWeight.Bold)
-                    Text(record.title, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(TimeFormatter.formatRecordListTime(record.createdAt), color = colors.muted, fontSize = 12.sp)
-                }
-            }
-        }
+        GroupList(colors) { visible.forEach { record -> RecordSummary(record, colors) { selectedId = record.id } } }
         if (visible.isEmpty()) EmptyText("暂无发送记录", colors)
     }
-    selected?.let { record ->
+    records.firstOrNull { it.id == selectedId }?.let { record ->
         RecordDetailDialog(
             record = record,
             colors = colors,
-            onDismiss = { selected = null },
-            onRetry = { selected = null },
-            onDelete = { scope.launch { dao.deleteRecord(record.id); selected = null } },
-            onCopy = { copyToClipboard(context, "${record.title}\n${record.body}") },
-            onAdjustRules = { selected = null; onAdjustRules() }
+            onDismiss = { selectedId = null },
+            onRetry = {
+                RelayEngine.enqueue(context, RelayMessage(record.packageName, record.app, record.title, record.body, System.currentTimeMillis()))
+                Toast.makeText(context, "已提交重发", Toast.LENGTH_SHORT).show()
+                selectedId = null
+            },
+            onDelete = { scope.launch { dao.deleteRecord(record.id); selectedId = null } },
+            onCopy = { copyToClipboard(context, verificationCode(record) ?: "${record.title}\n${record.body}") },
+            onAdjustRules = { selectedId = null; onAdjustRules() }
         )
     }
 }
@@ -488,49 +567,63 @@ private fun SettingsHub(
     onOpenSimManagement: () -> Unit,
     onOpenAdvanced: () -> Unit,
     onOpenVersionUpdate: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onRetention: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showAdvancedDialog by remember { mutableStateOf(false) }
-    PageScaffold("设置", "常用功能放前面，高级功能集中管理。", modifier, colors) {
+    PageScaffold("设置", modifier = modifier, colors = colors) {
         SettingsGroup("基础设置", colors)
-        SectionCard("外观", "默认跟随系统，也可以固定浅色或深色。", Icons.Outlined.Settings, colors) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupList(colors) {
+            SettingNavRow("推送渠道", "", Icons.Outlined.Notifications, onOpenChannel, colors)
+            SettingNavRow("软件选择", "", Icons.Outlined.List, onOpenApps, colors)
+            SettingNavRow("消息模板", "", Icons.Outlined.CheckCircle, onOpenTemplates, colors)
+            SettingNavRow("SIM 卡管理", "", Icons.Outlined.Settings, onOpenSimManagement, colors)
+        }
+        SettingsGroup("消息与运行", colors)
+        GroupList(colors) {
+            SettingNavRow("免打扰", if (settings.quietEnabled) "${settings.quietStart}–${settings.quietEnd}" else "未开启", Icons.Outlined.Schedule, onOpenQuiet, colors)
+            SettingNavRow("后台运行", "检查权限与保活", Icons.Outlined.PlayCircle, onOpenBackground, colors)
+            SettingNavRow("记录保存时间", retentionLabel(settings.historyRetention), Icons.Outlined.History, onRetention, colors)
+            SettingNavRow("备份与恢复", "", Icons.Outlined.Settings, onOpenBackup, colors)
+        }
+        SettingsGroup("个性化", colors)
+        GroupList(colors) {
+            Text("外观", Modifier.padding(start = 16.dp, top = 12.dp), color = colors.ink)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (mode, label) ->
-                    OutlinedButton(onClick = { scope.launch { repository.setThemeMode(mode) } }) { Text(label) }
+                    FilterChip(settings.themeMode == mode, { scope.launch { repository.setThemeMode(mode) } }, { Text(label) })
                 }
             }
         }
-        SettingNavRow("推送渠道", "配置 Bark、飞书、钉钉，并选择主推送渠道。", Icons.Outlined.Notifications, onOpenChannel, colors)
-        SettingNavRow("软件选择", "选择短信、电话、微信或其他 App。", Icons.Outlined.List, onOpenApps, colors)
-        SettingNavRow("SIM 卡管理", "查看电话相关的 SIM 信息。", Icons.Outlined.Notifications, onOpenSimManagement, colors)
-        SettingNavRow("消息模板", "选择简洁、标准、隐私或原始通知模板。", Icons.Outlined.CheckCircle, onOpenTemplates, colors)
-        SettingNavRow("免打扰", if (settings.quietEnabled) "${settings.quietStart}-${settings.quietEnd}" else "未开启", Icons.Outlined.Schedule, onOpenQuiet, colors)
-        SettingNavRow("后台运行", "检查通知访问、通知权限和后台保活。", Icons.Outlined.PlayCircle, onOpenBackground, colors)
-        SettingNavRow("备份与恢复", "导出或恢复基础配置。", Icons.Outlined.CheckCircle, onOpenBackup, colors)
         SettingsGroup("高级设置", colors)
-        SettingNavRow("高级设置区域", "关键词过滤、应用独立规则、自定义模板和多渠道同时发送。", Icons.Outlined.Tune, {
-            if (settings.advancedAcknowledged) onOpenAdvanced() else showAdvancedDialog = true
-        }, colors)
+        GroupList(colors) {
+            SettingNavRow("高级设置区域", "关键词过滤、应用独立规则、自定义模板和多渠道同时发送。", Icons.Outlined.Tune, {
+                if (settings.advancedAcknowledged) onOpenAdvanced() else showAdvancedDialog = true
+            }, colors)
+        }
         SettingsGroup("帮助与关于", colors)
-        SettingNavRow("使用教程", "第一次使用不知道怎么填？按步骤看这里。", Icons.Outlined.List, onOpenManual, colors)
-        ChangelogSection(colors)
-        SettingNavRow("版本更新", updateSubtitle(settings), Icons.Outlined.CheckCircle, onOpenVersionUpdate, colors)
-        SettingNavRow("GitHub 项目", "源码、README、Release 与问题反馈", Icons.Outlined.CheckCircle, {
-            openExternalLink(context, GITHUB_REPOSITORY_URL)
-        }, colors)
-        SettingNavRow("问题反馈", "在 GitHub Issues 反馈问题或建议", Icons.Outlined.Tune, {
-            openExternalLink(context, GITHUB_ISSUES_URL)
-        }, colors)
-        SettingNavRow("关于消息接力", "版本、开源许可与开发信息", Icons.Outlined.CheckCircle, onOpenAbout, colors)
+        GroupList(colors) {
+            SettingNavRow("使用教程", "第一次使用不知道怎么填？按步骤看这里。", Icons.Outlined.List, onOpenManual, colors)
+            SettingNavRow("更新日志", "", Icons.Outlined.History, onOpenHistory, colors)
+            SettingNavRow("版本更新", updateSubtitle(settings), Icons.Outlined.CheckCircle, onOpenVersionUpdate, colors)
+            SettingNavRow("GitHub 项目", "源码、README、Release 与问题反馈", Icons.Outlined.CheckCircle, {
+                openExternalLink(context, GITHUB_REPOSITORY_URL)
+            }, colors)
+            SettingNavRow("问题反馈", "在 GitHub Issues 反馈问题或建议", Icons.Outlined.Tune, {
+                openExternalLink(context, GITHUB_ISSUES_URL)
+            }, colors)
+            SettingNavRow("关于消息接力", "版本、开源许可与开发信息", Icons.Outlined.CheckCircle, onOpenAbout, colors)
+        }
         DebugExport()
     }
     if (showAdvancedDialog) {
         AlertDialog(
             onDismissRequest = { showAdvancedDialog = false },
             title = { Text("进入高级设置？") },
-            text = { Text("这里包含关键词过滤、自定义模板和多渠道发送等功能，错误配置可能影响消息转发。") },
+            text = { Text("需要一定使用基础。这里包含关键词过滤、自定义模板和多渠道发送等功能，错误配置可能影响消息转发。") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repository.setAdvancedAcknowledged(true) }
@@ -549,84 +642,117 @@ private fun PushChannelScreen(modifier: Modifier, settings: AppSettings, reposit
     val scope = rememberCoroutineScope()
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val rules by dao.rulesFlow().collectAsState(initial = emptyList())
-    var refreshKey by remember { mutableIntStateOf(0) }
-    val existing = remember { ChannelSelection.normalized(storedChannels(context)) }
-    var type by remember { mutableStateOf(existing.firstOrNull()?.type ?: "bark") }
-    var name by remember { mutableStateOf(existing.firstOrNull()?.name ?: "Bark 1") }
-    var url by remember { mutableStateOf(existing.firstOrNull()?.url.orEmpty()) }
-    var secret by remember { mutableStateOf(existing.firstOrNull()?.secret.orEmpty()) }
-    var sound by remember { mutableStateOf(existing.firstOrNull()?.sound.orEmpty()) }
-    var icon by remember { mutableStateOf(existing.firstOrNull()?.icon.orEmpty()) }
-    var status by remember { mutableStateOf("") }
     val secureStore = remember { SecureStore(context) }
-    val unreadableChannels = secureStore.hasUnreadableValue("channels")
-    @Suppress("UNUSED_VARIABLE")
-    val currentRefresh = refreshKey
-    val channels = ChannelSelection.normalized(storedChannels(context))
-    PageScaffold("推送渠道", "简单模式可以保存多个配置，但只选择一个主推送渠道。", modifier, colors) {
+    val unreadableChannels = remember { secureStore.hasUnreadableValue("channels") }
+    var channels by remember { mutableStateOf(ChannelSelection.normalized(storedChannels(context))) }
+    val primary = ChannelSelection.primaryEnabled(channels, settings.primaryChannelId).firstOrNull()
+    var type by rememberSaveable { mutableStateOf(primary?.type ?: "bark") }
+    val activity = context as ComponentActivity
+    val drafts = androidx.lifecycle.ViewModelProvider(activity)[ChannelDrafts::class.java].items
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (!activity.isChangingConfigurations) drafts.clear() }
+    }
+    val draft = drafts[type] ?: channels.firstOrNull { it.type == type && it.id == primary?.id }
+        ?: channels.firstOrNull { it.type == type } ?: ChannelConfig(type, "")
+    var status by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    fun edit(value: ChannelConfig) {
+        drafts[value.type] = value
+        status = ""
+    }
+    fun persist(next: List<ChannelConfig>): Boolean {
+        if (unreadableChannels) return false
+        return try {
+            secureStore.put("channels", ChannelSender.serialize(next))
+            channels = next
+            true
+        } catch (_: Exception) {
+            status = "保存失败，请重试"
+            false
+        }
+    }
+    PageScaffold("推送渠道", modifier = modifier, colors = colors, scroll = scroll) {
         if (unreadableChannels) {
             SectionCard("渠道配置读取失败", "系统无法解密已保存的渠道。请重新保存渠道，或导入之前导出的备份。", Icons.Outlined.Tune, colors) {
                 StatusBadge("需要重新保存渠道", Danger, colors)
             }
             Spacer(Modifier.height(12.dp))
         }
-        SectionCard("主推送渠道", "切换主渠道不会删除其他配置。", Icons.Outlined.Notifications, colors) {
-            channels.forEach { channel ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(channel.name, color = colors.ink, fontWeight = FontWeight.Bold)
-                        Text(channelName(channel.type), color = colors.muted, lineHeight = 18.sp)
-                        if (channel.type == "bark" && channel.boundPackages().isNotEmpty()) {
-                            Text("已绑定 ${channel.boundPackages().size} 个 App", color = Indigo, fontSize = 13.sp)
+        SectionCard("主推送渠道", primary?.name ?: "尚未设置", Icons.Outlined.Notifications, colors) {
+            Text(if (settings.multiChannelSend) "多渠道同时发送已开启" else "简单模式 · 使用主渠道", color = colors.muted)
+        }
+        SettingsGroup("添加或更新渠道", colors)
+        ChannelChoice(type, { type = it; status = ""; more = false }, colors)
+        GroupList(colors) {
+            Column(Modifier.padding(16.dp).animateContentSize(tween(200)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (draft.id.isEmpty()) "添加渠道" else "编辑渠道", color = colors.ink, fontWeight = FontWeight.Bold)
+                OutlinedTextField(draft.name, { edit(draft.copy(name = it)) }, label = { Text("渠道名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(draft.url, { edit(draft.copy(url = it)) },
+                    label = { Text(if (type == "bark") "Bark 地址" else channelName(type) + " Webhook") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                ChannelTutorial(type, colors)
+                TextButton(onClick = { more = !more }) { Text(if (more) "收起更多设置" else "更多设置") }
+                if (more) {
+                    if (type == "bark") {
+                        OutlinedTextField(draft.sound, { edit(draft.copy(sound = it)) }, label = { Text("消息声音") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(draft.icon, { edit(draft.copy(icon = it)) }, label = { Text("图标 URL") }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        OutlinedTextField(draft.secret, { edit(draft.copy(secret = it)) }, label = { Text("签名密钥（可选）") },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    }
+                }
+                val current = channels.firstOrNull { it.id == draft.id }
+                val candidate = draft.copy(url = draft.url.trim(), name = draft.name.trim(), secret = draft.secret.trim(),
+                    sound = draft.sound.trim(), icon = draft.icon.trim(), boundAppPackages = current?.boundAppPackages.orEmpty()).normalized(channels.size)
+                PrimaryAction("保存渠道", colors, enabled = !unreadableChannels && !testing) {
+                    when {
+                        !ChannelValidation.isValid(candidate) -> status = "请检查 HTTPS 地址和图标 URL"
+                        channels.any { it.id != draft.id && it.type == type && it.url == candidate.url } -> status = "地址已存在，请编辑对应渠道"
+                        else -> {
+                            val next = if (current == null) channels + candidate else channels.map { if (it.id == current.id) candidate else it }
+                            if (persist(next)) {
+                                drafts[type] = candidate
+                                if (primary == null || current == null) scope.launch { repository.setPrimaryChannelId(candidate.id) }
+                                status = "渠道保存成功"
+                            }
                         }
                     }
-                    RadioButton(selected = settings.primaryChannelId == channel.id, onClick = { scope.launch { repository.setPrimaryChannelId(channel.id) } })
                 }
+                OutlinedButton(enabled = !testing, onClick = {
+                    if (!ChannelValidation.isValid(candidate)) status = "请检查 HTTPS 地址和图标 URL"
+                    else scope.launch {
+                        testing = true
+                        try {
+                            val result = withContext(Dispatchers.IO) { ChannelSender.send(candidate, "消息接力测试", "简单模式渠道测试") }
+                            if (type == candidate.type && (drafts[type] ?: draft) == draft)
+                                status = if (result.success) "测试发送成功" else "测试发送失败，请检查网络和渠道配置"
+                        } finally { testing = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (testing) "测试中…" else "发送测试消息") }
+                if (status.isNotBlank()) Text(status, color = colors.ink)
             }
-            if (channels.isEmpty()) EmptyText("还没有保存渠道，请先添加一个。", colors)
         }
-        Spacer(Modifier.height(12.dp))
-        SectionCard("添加或更新渠道", "Bark 可填写声音和图标 URL；图标 URL 需要 http/https。", Icons.Outlined.CheckCircle, colors) {
-            ChannelChoice(type, { type = it }, colors)
-            OutlinedTextField(name, { name = it }, label = { Text("渠道名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(url, { url = it }, label = { Text("${channelName(type)} 地址") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            if (type != "bark") OutlinedTextField(secret, { secret = it }, label = { Text("签名密钥（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            if (type == "bark") {
-                OutlinedTextField(sound, { sound = it }, label = { Text("Bark 消息声音（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(icon, { icon = it }, label = { Text("Bark 消息图标 URL（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            }
-            PrimaryAction("保存渠道", colors) {
-                val existingSameId = channels.firstOrNull { it.type == type && it.url == url.trim() }
-                val channel = ChannelConfig(
-                    type,
-                    url.trim(),
-                    secret.trim(),
-                    true,
-                    id = existingSameId?.id.orEmpty(),
-                    name = name.ifBlank { channelName(type) },
-                    sound = sound.trim(),
-                    icon = icon.trim(),
-                    boundAppPackages = existingSameId?.boundAppPackages.orEmpty()
-                ).normalized(channels.size)
-                if (!ChannelValidation.isValid(channel)) {
-                    status = "渠道地址或图标 URL 无效"
-                } else {
-                    val saved = ChannelSelection.normalized(channels.filterNot { it.id == channel.id } + channel)
-                    SecureStore(context).put("channels", ChannelSender.serialize(saved))
-                    scope.launch { repository.setPrimaryChannelId(channel.id) }
-                    status = "已保存渠道"
-                    refreshKey++
+        SettingsGroup("已保存渠道", colors)
+        GroupList(colors) {
+            channels.forEach { item ->
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = primary?.id == item.id, enabled = item.enabled,
+                        onClick = { scope.launch { repository.setPrimaryChannelId(item.id) } })
+                    Text(item.name + " · " + channelName(item.type), Modifier.weight(1f), color = colors.ink)
+                    TextButton(onClick = {
+                        type = item.type
+                        edit(item)
+                        scope.launch { scroll.animateScrollTo(0) }
+                    }) { Text("编辑") }
                 }
             }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { ChannelSender.send(ChannelConfig(type, url, secret, name = name, sound = sound, icon = icon), "消息接力测试", "简单模式渠道测试") }
-                    status = if (result.success) "测试发送成功" else result.error ?: "测试发送失败"
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("发送测试消息") }
-            if (status.isNotBlank()) StatusBadge(status, if ("成功" in status || "保存" in status) Success else Danger, colors)
+            if (type == "bark" && channels.any { it.type == type }) TextButton(onClick = {
+                edit(ChannelConfig(type, ""))
+                scope.launch { scroll.animateScrollTo(0) }
+            }) { Text("添加新设备") }
         }
-        Spacer(Modifier.height(12.dp))
         channels.filter { it.type == "bark" }.forEach { bark ->
             BarkBindingCard(
                 bark = bark,
@@ -634,9 +760,9 @@ private fun PushChannelScreen(modifier: Modifier, settings: AppSettings, reposit
                 channels = channels,
                 colors = colors,
                 onSave = { updated ->
-                    SecureStore(context).put("channels", ChannelSender.serialize(channels.map { if (it.id == updated.id) updated else it }))
-                    status = "${updated.name} 的 App 绑定已保存"
-                    refreshKey++
+                    if (persist(channels.map { if (it.id == updated.id) updated else it })) {
+                        Toast.makeText(context, "已保存应用绑定", Toast.LENGTH_SHORT).show()
+                    }
                 }
             )
             Spacer(Modifier.height(10.dp))
@@ -693,8 +819,10 @@ private fun SimpleAppSelectionScreen(
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val scope = rememberCoroutineScope()
     val rules by dao.rulesFlow().collectAsState(initial = emptyList())
-    val installedApps = remember { loadInstalledApps(context) }
-    var search by remember { mutableStateOf("") }
+    val installedApps by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), context) {
+        value = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+    }
+    var search by rememberSaveable { mutableStateOf("") }
     PageScaffold("软件选择", "推荐短信、电话、微信；其他 App 也可以手动选择。", modifier, colors) {
         SectionCard("推荐应用", "能识别到才会显示，避免不同手机包名不一致。", Icons.Outlined.CheckCircle, colors) {
             recommendedApps(installedApps).forEach { (name, pkg) ->
@@ -814,16 +942,21 @@ private fun SimpleTemplatePresetScreen(modifier: Modifier, settings: AppSettings
 @Composable
 private fun QuietHoursScreen(modifier: Modifier, settings: AppSettings, repository: AppSettingsRepository, colors: UiColors) {
     val scope = rememberCoroutineScope()
-    var start by remember(settings.quietStart) { mutableStateOf(settings.quietStart) }
-    var end by remember(settings.quietEnd) { mutableStateOf(settings.quietEnd) }
-    var urgent by remember(settings.urgentKeywords) { mutableStateOf(settings.urgentKeywords.ifBlank { "验证码\n来电\n未接来电" }) }
+    var saved by remember { mutableStateOf(false) }
+    var start by rememberSaveable(settings.quietStart) { mutableStateOf(settings.quietStart) }
+    var end by rememberSaveable(settings.quietEnd) { mutableStateOf(settings.quietEnd) }
+    var urgent by rememberSaveable(settings.urgentKeywords) { mutableStateOf(settings.urgentKeywords.ifBlank { "验证码\n来电\n未接来电" }) }
     PageScaffold("免打扰", "普通消息在免打扰时段会被过滤，重要消息可以例外。", modifier, colors) {
         SectionCard("免打扰", "支持跨午夜，例如 23:00-08:00。", Icons.Outlined.Schedule, colors) {
             SettingSwitchRow("启用免打扰", settings.quietEnabled, { scope.launch { repository.setQuiet(it, start, end, urgent) } }, colors)
             OutlinedTextField(start, { start = it }, label = { Text("开始时间 HH:mm") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(end, { end = it }, label = { Text("结束时间 HH:mm") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(urgent, { urgent = it }, label = { Text("重要消息关键词，每行一个") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-            PrimaryAction("保存免打扰", colors) { scope.launch { repository.setQuiet(settings.quietEnabled, start, end, urgent) } }
+            PrimaryAction("保存免打扰", colors) {
+                scope.launch { repository.setQuiet(settings.quietEnabled, start, end, urgent); saved = true }
+            }
+            if (saved) Text("已保存免打扰设置", color = colors.ink)
+            LaunchedEffect(start, end, urgent) { saved = false }
         }
     }
 }
@@ -896,9 +1029,11 @@ private fun Rules(modifier: Modifier, colors: UiColors) {
     val dao = remember { RelayDatabase.get(context).relayDao() }
     val scope = rememberCoroutineScope()
     val rules by dao.rulesFlow().collectAsState(initial = emptyList())
-    val apps = remember { loadInstalledApps(context) }
-    var search by remember { mutableStateOf("") }
-    var selectedApp by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val apps by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), context) {
+        value = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+    }
+    var search by rememberSaveable { mutableStateOf("") }
+    var selectedApp by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     var include by remember { mutableStateOf("") }
     var exclude by remember { mutableStateOf("") }
     var screenOffOnly by remember { mutableStateOf(false) }
@@ -1163,13 +1298,6 @@ private fun ChangelogSection(colors: UiColors) {
 }
 
 @Composable
-private fun AboutLinksSection(colors: UiColors) {
-    SectionCard("关于与链接", "更多内容、反馈与自用资源入口。", Icons.Outlined.CheckCircle, colors) {
-        listOf("个人博客", "资源导航站", "TG频道", "TG聊天室", "GitHub", "YouTube", "自用机场推荐").forEach { LinkRow(it, colors) }
-    }
-}
-
-@Composable
 private fun SourceSelectionCard(
     apps: List<Pair<String, String>>,
     search: String,
@@ -1238,37 +1366,43 @@ private fun SimpleAppRow(
     }
 }
 
+private fun verificationCode(record: DeliveryRecord): String? {
+    val text = record.title + " " + record.body
+    if ("验证码" !in text) return null
+    return Regex("""(?<![0-9])[0-9]{4,8}(?![0-9])""").findAll(text).map { it.value }.distinct().singleOrNull()
+}
+
 @Composable
 private fun RecordDetailDialog(record: DeliveryRecord, colors: UiColors, onDismiss: () -> Unit, onRetry: () -> Unit, onDelete: () -> Unit, onCopy: () -> Unit, onAdjustRules: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("${record.app} · ${record.status}") },
-        text = {
-            Column {
-                Text("标题：${record.title}", color = colors.ink)
-                Text("正文：${record.body}", color = colors.muted, lineHeight = 18.sp)
-                Text("时间：${TimeFormatter.formatRecordDetailTime(record.createdAt)}", color = colors.muted)
-            }
-        },
-        confirmButton = {
-            Row {
-                when (record.status) {
-                    "成功" -> TextButton(onClick = onRetry) { Text("重新发送") }
-                    "已过滤" -> {
-                        TextButton(onClick = onRetry) { Text("仍然发送") }
-                        TextButton(onClick = onAdjustRules) { Text("调整规则") }
-                    }
-                    else -> {
-                        TextButton(onClick = onRetry) { Text("立即重试") }
-                        TextButton(onClick = {}) { Text("一键诊断") }
+    var diagnose by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.card) {
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text("${record.app} · ${record.status}", style = MaterialTheme.typography.titleLarge, color = colors.ink)
+                Text(TimeFormatter.formatRecordDetailTime(record.createdAt), color = colors.muted)
+                Text(record.title, Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.Bold, color = colors.ink)
+                Text(record.body.ifEmpty { "此记录没有保存正文" }, color = colors.ink)
+                if (record.body.isNotEmpty()) PrimaryAction(when (record.status) {
+                    "成功" -> "重新发送"
+                    "已过滤" -> "仍然发送"
+                    else -> "立即重试"
+                }, colors, onClick = onRetry)
+                if (record.status == "已过滤") TextButton(onClick = onAdjustRules) { Text("调整规则") }
+                if (record.status !in setOf("已过滤", "成功")) {
+                    TextButton(onClick = { diagnose = !diagnose }) { Text("一键诊断") }
+                    if (diagnose) {
+                        Text(DebugReport.render(BuildConfig.VERSION_NAME, android.os.Build.VERSION.SDK_INT,
+                            LocalContext.current.packageName in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(LocalContext.current),
+                            ContextCompat.checkSelfPermission(LocalContext.current, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED,
+                            listOf(DebugRecord(record.createdAt, record.status, record.channelResults)), System.currentTimeMillis()))
                     }
                 }
-                TextButton(onClick = onCopy) { Text(if ("验证码" in record.title || "验证码" in record.body) "复制验证码" else "复制内容") }
-                TextButton(onClick = onDelete) { Text("删除") }
+                TextButton(onClick = onCopy) { Text(if (verificationCode(record) != null) "复制验证码" else "复制内容") }
+                TextButton(onClick = onDelete) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("关闭") }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -1292,10 +1426,9 @@ private fun CallTypeSelector(selected: Set<CallEventType>, onChange: (Set<CallEv
 
 @Composable
 private fun ChannelChoice(selected: String, onSelect: (String) -> Unit, colors: UiColors) {
-    listOf("feishu" to "飞书", "dingtalk" to "钉钉", "bark" to "Bark").forEach { (type, label) ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = colors.ink, fontWeight = FontWeight.Bold)
-            RadioButton(selected == type, onClick = { onSelect(type) })
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("bark", "feishu", "dingtalk").forEach { type ->
+            FilterChip(selected == type, { onSelect(type) }, { Text(channelName(type)) })
         }
     }
 }
@@ -1322,13 +1455,12 @@ private fun SelectedChannelFields(
         }
         "feishu" -> {
             OutlinedTextField(feishu, onFei, label = { Text("飞书 Webhook") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ChannelTutorial("feishu", colors)
             OutlinedTextField(feiSecret, onFeiSecret, label = { Text("签名密钥（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Text("不知道怎么配置？可以先参考教程。", color = colors.muted)
-            LinkRow("飞书推送配置参考（推荐）", colors)
         }
         else -> {
             OutlinedTextField(bark, onBark, label = { Text("Bark 地址") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            LinkRow("Bark 推送参考", colors)
+            ChannelTutorial("bark", colors)
         }
     }
 }
@@ -1339,7 +1471,7 @@ private fun TemplateSelector(selected: String, onSelect: (String) -> Unit, color
         Text("模板可随时修改", color = colors.muted, fontSize = 13.sp)
         simpleTemplatePresets().forEach { template ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(template.name, color = colors.ink)
+                Text(template.name, Modifier.weight(1f), color = colors.ink)
                 RadioButton(selected == template.id, onClick = { onSelect(template.id) })
             }
         }
@@ -1348,7 +1480,7 @@ private fun TemplateSelector(selected: String, onSelect: (String) -> Unit, color
 
 @Composable
 private fun ManualChapter(title: String, text: String, colors: UiColors) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     OutlinedCard(
         modifier = Modifier.fillMaxWidth().semantics {
             contentDescription = if (expanded) "教程章节已展开：$title" else "展开教程章节：$title"
@@ -1358,15 +1490,17 @@ private fun ManualChapter(title: String, text: String, colors: UiColors) {
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(title, color = colors.ink, fontWeight = FontWeight.Bold)
-            if (expanded) Text(text, color = colors.muted, lineHeight = 19.sp)
+            AnimatedVisibility(expanded, enter = expandVertically(tween(200)) + fadeIn(tween(180)), exit = shrinkVertically(tween(180)) + fadeOut(tween(150))) { Text(text, color = colors.muted, lineHeight = 20.sp) }
         }
     }
     Spacer(Modifier.height(8.dp))
 }
 
 @Composable
-private fun PageScaffold(title: String, subtitle: String? = null, modifier: Modifier = Modifier, colors: UiColors, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+private fun PageScaffold(title: String, subtitle: String? = null, modifier: Modifier = Modifier, colors: UiColors, scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxSize().background(colors.page).safeDrawingPadding().imePadding()
+        .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp).fillMaxWidth()
+        .verticalScroll(scroll).padding(16.dp)) {
         Text(title, fontSize = 28.sp, fontWeight = FontWeight.Black, color = colors.ink)
         if (!subtitle.isNullOrBlank()) Text(subtitle, color = colors.muted, lineHeight = 19.sp)
         Spacer(Modifier.height(16.dp))
@@ -1376,10 +1510,10 @@ private fun PageScaffold(title: String, subtitle: String? = null, modifier: Modi
 
 @Composable
 private fun SectionCard(title: String, subtitle: String? = null, icon: ImageVector = Icons.Outlined.CheckCircle, colors: UiColors, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.card, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.card, shadowElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                Icon(icon, contentDescription = null, tint = Indigo)
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, color = colors.ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1393,75 +1527,49 @@ private fun SectionCard(title: String, subtitle: String? = null, icon: ImageVect
 }
 
 @Composable
-private fun FeatureCard(title: String, status: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit, colors: UiColors) {
-    Surface(shape = RoundedCornerShape(12.dp), color = colors.card, shadowElevation = 1.dp, modifier = modifier.clickable(onClick = onClick)) {
-        Column(Modifier.padding(14.dp)) {
-            Icon(icon, contentDescription = null, tint = Indigo)
-            Spacer(Modifier.height(8.dp))
-            Text(title, color = colors.ink, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(status, color = colors.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun SetupStep(label: String, done: Boolean, onClick: () -> Unit, colors: UiColors) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = colors.ink, fontWeight = FontWeight.Medium)
-        StatusBadge(if (done) "已完成" else "待配置", if (done) Success else Warning, colors)
-    }
-}
-
-@Composable
 private fun SettingNavRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit, colors: UiColors) {
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = colors.card),
-        border = BorderStroke(1.dp, colors.border)
-    ) {
-        Row(Modifier.padding(14.dp)) {
-            Icon(icon, contentDescription = null, tint = Indigo)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = colors.ink, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = colors.muted, lineHeight = 18.sp)
-            }
-            Text("›", color = Indigo, fontSize = 24.sp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = colors.ink, fontWeight = FontWeight.Medium)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = colors.muted, style = MaterialTheme.typography.bodySmall)
         }
+        Text("›", color = colors.muted, fontSize = 22.sp)
     }
 }
 
 @Composable
 private fun SettingsGroup(title: String, colors: UiColors) {
-    Text(title, color = colors.ink, fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.padding(vertical = 8.dp))
+    Text(title, color = colors.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
 }
 
 @Composable
 private fun SettingSwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, colors: UiColors) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(title, color = colors.ink, fontWeight = FontWeight.Medium)
+        Text(title, Modifier.weight(1f), color = colors.ink, fontWeight = FontWeight.Medium)
         Switch(checked, onCheckedChange = onChange)
     }
 }
 
 @Composable
 private fun StatusRow(label: String, value: String, color: Color, colors: UiColors) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = colors.muted)
-        StatusBadge(value, color, colors)
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, color = colors.muted, style = MaterialTheme.typography.bodySmall)
+        Text(value, color = colors.ink, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun StatusBadge(text: String, color: Color, colors: UiColors) {
     Surface(shape = RoundedCornerShape(100.dp), color = color.copy(alpha = 0.12f)) {
-        Text(text, color = color, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = colors.ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun PrimaryAction(text: String, colors: UiColors, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Indigo)) {
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = Indigo, contentColor = Color.White)) {
         Text(text, fontWeight = FontWeight.Bold)
     }
 }
@@ -1472,22 +1580,28 @@ private fun EmptyText(text: String, colors: UiColors) {
 }
 
 @Composable
-private fun RecordLine(title: String, subtitle: String, colors: UiColors) {
-    Text(title, color = colors.ink, fontWeight = FontWeight.Medium)
-    Text(subtitle, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Spacer(Modifier.height(6.dp))
-}
-
-@Composable
-private fun LinkRow(label: String, colors: UiColors) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = Indigo, fontWeight = FontWeight.Bold)
-        Text("打开", color = colors.muted)
+private fun ChannelTutorial(type: String, colors: UiColors) {
+    when (type) {
+        "feishu" -> {
+            Text("不知道如何获取 Webhook？", color = colors.muted)
+            LinkRow("如何自己搭建飞书推送机器人 ↗", "https://www.nuan1145.eu.cc/archives/wei-ming-ming-wen-zhang-nahGs3yh")
+        }
+        "bark" -> {
+            Text("第一次使用 Bark？", color = colors.muted)
+            LinkRow("查看 Bark 使用教程 ↗", "https://www.nuan1145.eu.cc/archives/ping-guo-tong-guo-barkshi-xian-jie-shou-an-zhuo-xiao-xi")
+        }
     }
 }
 
 @Composable
+private fun LinkRow(label: String, url: String) {
+    val context = LocalContext.current
+    TextButton(onClick = { openExternalLink(context, url) }) { Text(label) }
+}
+
+@Composable
 private fun ReleaseNoteList(title: String, items: List<String>, colors: UiColors) {
+    if (items.isEmpty()) return
     Text(title, color = colors.ink, fontWeight = FontWeight.Bold)
     items.forEach { Text("· $it", color = colors.muted, lineHeight = 18.sp) }
 }
@@ -1612,5 +1726,5 @@ private fun updateSubtitle(settings: AppSettings): String =
 
 private fun openExternalLink(context: Context, url: String): Boolean =
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+    }.onFailure { Toast.makeText(context, "无法打开链接，请检查浏览器", Toast.LENGTH_SHORT).show() }.isSuccess

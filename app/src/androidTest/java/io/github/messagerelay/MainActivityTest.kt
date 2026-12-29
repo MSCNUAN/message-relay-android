@@ -35,7 +35,7 @@ class MainActivityTest {
     @Test fun homeShowsSimpleModeCardsAndRepairProgress() {
         prepareApp(channels = "[]")
         waitForHome()
-        listOf("运行状态", "需要修复配置", "推送渠道", "软件选择", "消息模板", "免打扰", "后台运行", "记录保存", "备份与恢复").forEach {
+        listOf("运行状态", "需要修复配置", "推送渠道", "软件选择", "消息模板", "免打扰", "后台运行", "记录保存时间", "备份与恢复").forEach {
             composeRule.onNodeWithText(it).assertExists()
         }
     }
@@ -58,7 +58,7 @@ class MainActivityTest {
         composeRule.onNodeWithText("设置").performClick()
         composeRule.onNodeWithText("版本更新").performScrollTo().performClick()
         composeRule.onNodeWithText("当前版本").assertIsDisplayed()
-        composeRule.onNodeWithText("v0.1.3 · 内部版本 4").assertExists()
+        composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME} · 内部版本 ${BuildConfig.VERSION_CODE}").assertExists()
         composeRule.onNodeWithText("自动检查更新").assertExists()
         composeRule.onNodeWithText("检查更新").assertExists()
         composeRule.onNodeWithText("查看 GitHub Releases").performScrollTo().assertExists()
@@ -219,7 +219,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         composeRule.onAllNodesWithContentDescription("教程章节已展开：12. 版本更新").onFirst().assertExists()
         pressBack()
-        composeRule.onNodeWithText("更新日志").performScrollTo().assertExists()
+        composeRule.onNodeWithText("更新日志").performScrollTo().performClick()
         composeRule.onAllNodesWithText("新增").onFirst().performScrollTo().assertExists()
         composeRule.onAllNodesWithText("优化").onFirst().performScrollTo().assertExists()
         composeRule.onAllNodesWithText("修复").onFirst().performScrollTo().assertExists()

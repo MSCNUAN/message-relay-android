@@ -90,7 +90,10 @@ object RelayEngine {
         enqueue(context, message, templateId = rule.templateId)
     }
 
+    fun smsTraceSnapshot() = smartSmsDuplicates.trace.render()
+
     suspend fun processSmsEvent(context: Context, decision: SmsStateDecision) {
+        smartSmsDuplicates.trace.broadcast(decision.receivedAt)
         val dao = RelayDatabase.get(context).relayDao()
         val rule = dao.allRules().firstOrNull {
             it.enabled && TemplateCatalog.recommend(it.appName, it.packageName) == "sms"

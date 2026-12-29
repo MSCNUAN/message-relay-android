@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 internal class SmartSmsDuplicates(private val now: () -> Long) {
     private data class Entry(val content: SmsEvidence, val receivedAt: Long, val enqueuedAt: Long)
     private val entries = mutableListOf<Entry>()
+    val trace = SmsDecisionTrace()
 
     @Synchronized
     fun registerEnqueued(sender: String, body: String, receivedAt: Long) {
@@ -23,20 +24,33 @@ internal class SmartSmsDuplicates(private val now: () -> Long) {
     ): Boolean {
         val notification = SmsEvidence.from(title, body)
         val deadline = receivedAt + WAIT_MS
-        if (matches(notification, receivedAt, deadline)) return true
+        val early = decide(notification, receivedAt, deadline, final = false)
+        if (early) return true
         val remaining = deadline - now()
         if (remaining > 0) wait(remaining)
-        return matches(notification, receivedAt, deadline)
+        return decide(notification, receivedAt, deadline, final = true)
     }
 
     @Synchronized
-    private fun matches(notification: SmsEvidence, receivedAt: Long, deadline: Long): Boolean {
-        prune(now())
-        return entries.singleOrNull {
-            it.enqueuedAt <= deadline &&
-                it.receivedAt in (receivedAt - WINDOW_MS)..(receivedAt + WINDOW_MS) &&
-                it.content.matches(notification)
-        } != null
+    private fun decide(notification: SmsEvidence, receivedAt: Long, deadline: Long, final: Boolean): Boolean {
+        val decidedAt = now()
+        prune(decidedAt)
+        val nearby = entries.filter { it.receivedAt in (receivedAt - WINDOW_MS)..(receivedAt + WINDOW_MS) }
+        val eligible = nearby.filter { it.enqueuedAt <= deadline }
+        val comparisons = eligible.map { it to it.content.compare(notification) }
+        val matches = comparisons.filter { it.second.suppress }
+        val matched = matches.singleOrNull()
+        if (matched == null && !final) return false
+        val reason = when {
+            matched != null -> matched.second
+            matches.size > 1 -> SmsReason.MULTIPLE_MATCHES
+            eligible.isEmpty() && nearby.isNotEmpty() -> SmsReason.LATE_QUEUE
+            eligible.isEmpty() -> SmsReason.NO_QUEUE
+            comparisons.size == 1 -> comparisons.first().second
+            else -> SmsReason.NO_MATCH_AMONG_SEVERAL
+        }
+        trace.notification(receivedAt, decidedAt, reason, matched?.first?.receivedAt)
+        return reason.suppress
     }
 
     private fun prune(time: Long) {
@@ -60,12 +74,17 @@ private data class SmsEvidence(
     val code: String?,
     val ambiguous: Boolean
 ) {
-    fun matches(other: SmsEvidence): Boolean {
-        if (ambiguous || other.ambiguous) return false
-        if (phone != null && other.phone != null && phone != other.phone) return false
-        if (merchant != null && other.merchant != null && merchant != other.merchant) return false
+    fun compare(other: SmsEvidence): SmsReason {
+        if (ambiguous || other.ambiguous) return SmsReason.AMBIGUOUS_FIELDS
+        if (phone != null && other.phone != null && phone != other.phone) return SmsReason.PHONE_CONFLICT
+        if (merchant != null && other.merchant != null && merchant != other.merchant) return SmsReason.MERCHANT_CONFLICT
         val sameSource = (phone != null && phone == other.phone) || (merchant != null && merchant == other.merchant)
-        return sameSource && ((body != null && body == other.body) || (code != null && code == other.code))
+        return when {
+            !sameSource -> SmsReason.SOURCE_UNKNOWN
+            body != null && body == other.body -> SmsReason.SAME_BODY
+            code != null && code == other.code -> SmsReason.SAME_CODE
+            else -> SmsReason.CONTENT_MISMATCH
+        }
     }
 
     companion object {
